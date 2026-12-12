@@ -1,8 +1,20 @@
-"""Reusable Streamlit UI components for the DocuMind Phase 1 dashboard."""
+"""Reusable Streamlit UI components for the DocuMind PDF extraction dashboard."""
 
+from typing import Sequence
 import streamlit as st
 
 from src.config import CONFIG
+from src.pdf_processor import PDFExtractionResult
+
+
+def format_file_size(num_bytes: int) -> str:
+    """Format a byte count into a human-readable KB or MB string."""
+    if num_bytes < 1024:
+        return f"{num_bytes} B"
+    size_kb = num_bytes / 1024
+    if size_kb < 1024:
+        return f"{size_kb:.2f} KB"
+    return f"{size_kb / 1024:.2f} MB"
 
 
 def inject_custom_styles() -> None:
@@ -13,7 +25,7 @@ def inject_custom_styles() -> None:
             .block-container {
                 padding-top: 2rem;
                 padding-bottom: 2.5rem;
-                max-width: 1180px;
+                max-width: 1200px;
             }
             .documind-hero {
                 background: linear-gradient(135deg, #0f172a 0%, #1e293b 65%, #0f766e 100%);
@@ -49,7 +61,7 @@ def inject_custom_styles() -> None:
                 font-size: 1.02rem;
                 line-height: 1.6;
                 color: #cbd5e1;
-                max-width: 780px;
+                max-width: 820px;
             }
             .section-caption {
                 color: #64748b;
@@ -64,7 +76,7 @@ def inject_custom_styles() -> None:
 
 
 def render_sidebar() -> None:
-    """Render sidebar branding, architecture status, and environment overview."""
+    """Render sidebar branding, active Phase 2 capabilities, and privacy notice."""
     with st.sidebar:
         st.markdown(f"### 📄 {CONFIG.app_name}")
         st.caption(CONFIG.app_tagline)
@@ -73,19 +85,28 @@ def render_sidebar() -> None:
         st.markdown("#### Platform Status")
         st.info(f"**Current Milestone:**\n{CONFIG.phase_label}")
 
-        st.markdown("#### Planned Pipeline Stack")
+        st.markdown("#### Active Module")
         st.markdown(
-            "- **Parsing:** PyMuPDF\n"
-            "- **Orchestration:** LangChain\n"
-            "- **Embeddings:** Sentence Transformers\n"
-            "- **Vector Store:** FAISS\n"
-            "- **Interface:** Streamlit"
+            "- **Upload Validation:** Extension, size, PDF header\n"
+            "- **Text Extraction:** PyMuPDF (`fitz`) page-by-page\n"
+            "- **Max File Size:** "
+            f"{CONFIG.max_upload_size_mb} MB per PDF"
+        )
+
+        st.markdown("#### Upcoming Modules")
+        st.markdown(
+            "- **Embeddings & FAISS:** Planned\n"
+            "- **Grounded RAG Q&A:** Planned\n"
+            "- **Summarization:** Planned"
         )
 
         st.divider()
-        st.markdown("#### Environment")
-        st.caption(f"Mode: `{CONFIG.app_env}`")
-        st.caption(f"Target Embeddings: `{CONFIG.embedding_model}`")
+        st.markdown("#### Privacy & Storage")
+        st.caption(
+            "Uploaded PDFs are processed strictly in memory and are never "
+            "stored permanently on disk."
+        )
+        st.caption(f"Environment: `{CONFIG.app_env}`")
 
 
 def render_hero_banner() -> None:
@@ -96,9 +117,9 @@ def render_hero_banner() -> None:
             <span class="documind-badge">{CONFIG.phase_label}</span>
             <h1>{CONFIG.app_name}</h1>
             <p>
-                <strong>{CONFIG.app_tagline}</strong> — Upload PDF documents, ask grounded
-                questions about their contents, inspect verifiable source citations, and
-                generate structured document summaries through a modular RAG architecture.
+                <strong>{CONFIG.app_tagline}</strong> — Upload one or more PDF documents,
+                validate their structure, extract page-numbered text with PyMuPDF, and
+                inspect document readiness before downstream RAG indexing.
             </p>
         </div>
         """,
@@ -106,105 +127,99 @@ def render_hero_banner() -> None:
     )
 
 
-def render_overview_metrics() -> None:
-    """Render high-level workspace status cards across the top of the dashboard."""
+def render_overview_metrics(results: Sequence[PDFExtractionResult]) -> None:
+    """Render top-level metrics summarizing uploaded and extracted documents."""
+    total_files = len(results)
+    successful_files = sum(1 for item in results if item.is_success)
+    total_pages = sum(item.page_count for item in results)
+    total_chars = sum(item.total_char_count for item in results)
+
     col1, col2, col3, col4 = st.columns(4)
     with col1:
-        st.metric(label="Ingestion Interface", value="Ready", delta="PDF Upload UI")
+        st.metric(label="Uploaded PDFs", value=total_files)
     with col2:
-        st.metric(label="Vector Index", value="Planned", delta="FAISS (Phase 2)")
+        st.metric(label="Extracted Successfully", value=successful_files)
     with col3:
-        st.metric(label="Q&A & Citations", value="Planned", delta="RAG (Phase 3)")
+        st.metric(label="Total Pages", value=total_pages)
     with col4:
-        st.metric(label="Summarization", value="Planned", delta="Phase 4")
+        st.metric(label="Extracted Characters", value=f"{total_chars:,}")
 
 
-def render_upload_section() -> None:
-    """Render the PDF upload interface (UI only, no RAG processing yet)."""
+def render_extraction_results(results: Sequence[PDFExtractionResult]) -> None:
+    """Render the summary table and per-file extraction details."""
+    status_labels = {
+        "success": "Extracted",
+        "ocr_required": "OCR Required (Not Supported)",
+        "error": "Failed",
+    }
+
+    summary_rows = [
+        {
+            "File Name": result.filename,
+            "File Size": format_file_size(result.file_size_bytes),
+            "Status": status_labels.get(result.status, result.status),
+            "Pages": result.page_count,
+            "Characters": f"{result.total_char_count:,}",
+        }
+        for result in results
+    ]
+    st.dataframe(summary_rows, use_container_width=True, hide_index=True)
+
+    st.markdown("#### Extraction Details")
+    for idx, result in enumerate(results):
+        with st.container(border=True):
+            header_col, stats_col = st.columns([2, 1])
+            with header_col:
+                st.markdown(f"**{result.filename}**")
+                st.caption(f"Size: {format_file_size(result.file_size_bytes)}")
+            with stats_col:
+                st.caption(
+                    f"Pages: **{result.page_count}** | "
+                    f"Characters: **{result.total_char_count:,}**"
+                )
+
+            if result.status == "success":
+                st.success(result.message)
+                if result.empty_page_numbers:
+                    pages_str = ", ".join(str(p) for p in result.empty_page_numbers)
+                    st.info(
+                        f"Pages with no extractable text (empty/blank): {pages_str}"
+                    )
+
+                with st.expander(
+                    f"View Extracted Text ({result.page_count} page(s), "
+                    f"{result.total_char_count:,} characters)"
+                ):
+                    st.text_area(
+                        label=f"Extracted text for {result.filename}",
+                        value=result.full_text,
+                        height=300,
+                        key=f"extracted_text_{idx}_{result.filename}",
+                        label_visibility="collapsed",
+                    )
+            elif result.status == "ocr_required":
+                st.warning(result.message)
+            else:
+                st.error(result.message)
+
+
+def render_roadmap_panel() -> None:
+    """Render planned downstream intelligence modules (not yet active)."""
     with st.container(border=True):
-        st.subheader("1. Document Upload Workspace")
+        st.subheader("Downstream Pipeline (Planned)")
         st.markdown(
             '<p class="section-caption">'
-            "Select one or more PDF files to stage them in the workspace. "
-            "Text extraction and vector indexing will be connected in Phase 2."
+            "Embeddings, vector storage, and LLM Q&A will be built in subsequent phases."
             "</p>",
             unsafe_allow_html=True,
         )
-
-        uploaded_files = st.file_uploader(
-            label="Upload PDF documents",
-            type=["pdf"],
-            accept_multiple_files=True,
-            help=(
-                f"Supported format: PDF. Planned max size per file: "
-                f"{CONFIG.max_upload_size_mb} MB."
-            ),
-        )
-
-        if uploaded_files:
-            st.success(f"{len(uploaded_files)} PDF file(s) staged in the UI.")
-            file_rows = [
-                {
-                    "File Name": uploaded_file.name,
-                    "Size (KB)": round(uploaded_file.size / 1024, 2),
-                    "MIME Type": uploaded_file.type or "application/pdf",
-                    "Status": "Staged (Processing not enabled in Phase 1)",
-                }
-                for uploaded_file in uploaded_files
-            ]
-            st.dataframe(file_rows, use_container_width=True, hide_index=True)
-        else:
-            st.info(
-                "No PDFs uploaded yet. Use the uploader above to preview how "
-                "documents enter the DocuMind workspace."
-            )
-
-        st.button(
-            "Process & Index Documents (Available in Phase 2)",
-            disabled=True,
-            use_container_width=True,
-        )
-
-
-def render_capabilities_panel() -> None:
-    """Render planned intelligence modules and architecture overview."""
-    with st.container(border=True):
-        st.subheader("2. Intelligence Modules (Planned)")
-        st.markdown(
-            '<p class="section-caption">'
-            "Core capabilities being built across upcoming milestones."
-            "</p>",
-            unsafe_allow_html=True,
-        )
-
-        tab_qa, tab_summary, tab_arch = st.tabs(
-            ["Grounded Q&A", "Summarization", "Architecture"]
-        )
-
-        with tab_qa:
+        tab_rag, tab_summary = st.tabs(["Vector Indexing & Q&A", "Summarization"])
+        with tab_rag:
             st.markdown(
-                "**Citation-Backed Question Answering**\n\n"
-                "- Semantic chunk retrieval via FAISS and Sentence Transformers\n"
-                "- Grounded answers constrained to uploaded document context\n"
-                "- Page-level and chunk-level source citations\n\n"
-                "*Status: Scheduled for Phase 3 (not active yet).*"
+                "- **Phase 3:** Text chunking, Sentence Transformers embeddings, and FAISS indexing.\n"
+                "- **Phase 4:** Citation-backed RAG question answering over extracted pages."
             )
-
         with tab_summary:
             st.markdown(
-                "**Structured Document Summarization**\n\n"
-                "- Executive overview and key takeaways extraction\n"
-                "- Support for single-document and multi-document synthesis\n"
-                "- Configurable summary depth\n\n"
-                "*Status: Scheduled for Phase 4 (not active yet).*"
-            )
-
-        with tab_arch:
-            st.markdown(
-                "**Modular RAG Pipeline**\n\n"
-                "1. **Ingestion (`PyMuPDF`):** Extract clean text and page metadata.\n"
-                "2. **Chunking (`LangChain`):** Split text with overlap for context continuity.\n"
-                "3. **Embeddings (`Sentence Transformers`):** Encode chunks into dense vectors.\n"
-                "4. **Retrieval (`FAISS`):** Similarity search for top-k relevant passages.\n"
-                "5. **Generation:** Synthesize grounded answers with citations."
+                "- **Phase 5:** Structured single-document and multi-document summaries."
             )

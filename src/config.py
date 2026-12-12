@@ -18,7 +18,7 @@ class AppConfig:
     app_name: str = os.getenv("APP_NAME", "DocuMind")
     app_tagline: str = "AI Document Intelligence Platform"
     app_env: str = os.getenv("APP_ENV", "development")
-    phase_label: str = "Phase 1: Foundation & Workspace UI"
+    phase_label: str = "Phase 2: PDF Upload & Text Extraction"
     embedding_model: str = os.getenv(
         "EMBEDDING_MODEL", "sentence-transformers/all-MiniLM-L6-v2"
     )
