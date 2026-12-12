@@ -18,7 +18,7 @@ class AppConfig:
     app_name: str = os.getenv("APP_NAME", "DocuMind")
     app_tagline: str = "AI Document Intelligence Platform"
     app_env: str = os.getenv("APP_ENV", "development")
-    phase_label: str = "Phase 2: PDF Upload & Text Extraction"
+    phase_label: str = "Phase 3: Intelligent Text Chunking"
     embedding_model: str = os.getenv(
         "EMBEDDING_MODEL", "sentence-transformers/all-MiniLM-L6-v2"
     )
@@ -29,6 +29,8 @@ class AppConfig:
         "VECTOR_STORE_DIR", "data/vector_store"
     )
     max_upload_size_mb: int = 25
+    default_chunk_size: int = 500
+    default_chunk_overlap: int = 100
 
 
 CONFIG = AppConfig()
